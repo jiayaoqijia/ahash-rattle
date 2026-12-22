@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The hash function aHash, as the crate `ahash` 0.8.17 builds it on x86-64 without AES instructions: its fallback
-//! hasher, with `RandomState` from fixed seeds.
+//! hasher, with `RandomState` from seeds that the program gives or from random ones.
 
 #![targets("x86_64-linux")]
 #![total]

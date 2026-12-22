@@ -39,7 +39,8 @@ fn main() {
     println!("record: {:016x}", record_hash(seeds, b"lamp", 7));
     let state = RandomState::with_seeds(1, 2, 3, 4);
     println!("hash_one(\"desk\"): {:016x}", state.hash_one("desk"));
-    println!("default, \"aHash\": {:016x}", {
+    println!("RandomState::new, \"desk\": {:016x} (new keys in each call)", RandomState::new().hash_one("desk"));
+    println!("default, \"aHash\": {:016x} (keys drawn once in each run)", {
         let mut hasher = AHasher::default();
         hasher.write(b"aHash");
         hasher.finish()

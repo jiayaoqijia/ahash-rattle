@@ -1,38 +1,46 @@
 ---
 name: ahash-rattle
-description: "Use ahash-rattle, the hash function aHash (the fallback hasher of the crate ahash 0.8.17) with proofs, for Rattle. Use when Rattle code (.rt files) hashes bytes or numbers with aHash, uses `AHasher` or `RandomState::with_seeds`, when porting Rust code that uses the `ahash` crate, or when a proof has to say which number a record hashes to."
+description: "Use ahash-rattle, the hash function aHash (the fallback hasher of the crate ahash 0.8.17) with proofs, for Rattle. Use when Rattle code (.rt files) hashes bytes or numbers with aHash, uses `AHasher`, `RandomState::new` or `RandomState::with_seeds`, when porting Rust code that uses the `ahash` crate, or when a proof has to say which number a record hashes to."
 license: GPL-3.0-only
 ---
 
 # ahash-rattle
 
 aHash's fallback hasher, with the interface of the Rust crate `ahash` 0.8.17: `AHasher` and `RandomState` with seeds
-that the program gives. Its contracts are proved from a definition, so your proofs can build on them.
+that the program gives, or with random keys from the system. Its contracts are proved from a definition, so your proofs
+can build on them.
 
 Before you use it, know what it doesn't give:
 
 - **It is the fallback hasher only.** The crate builds its AES hasher instead when the target has AES instructions
   (`-C target-cpu=native`, `+aes`), and that one gives other numbers. Tell the user which numbers to expect.
 - **aHash is not a cryptographic hash**, and nothing is proved about time or about collisions.
-- **No random seeds:** `RandomState::new`, `Default`, `with_seed` and `generate_with` are not here. `AHasher::default`
-  has the crate's fixed keys of a build without random numbers.
+- **Random keys come from the system** through getrandom-rattle, as with the crate's default features:
+  `RandomState::new`, `Default`, `with_seed`, `generate_with` and `AHasher::default`. Their contracts say only that
+  the keys are the definition's mix of some keys, since no contract sees what the system gave. These functions are
+  `#[unconfined]` and `#[partial]`: they ask the system, and end the program if it gives nothing.
 - **The standard library's `Hasher` contracts say nothing about an `AHasher`**, because aHash doesn't write a number
   as its bytes. `AHasher`'s own methods have the contracts. `Hash` and `hash_one` give the same numbers with no
   contract on them.
-- **Not here:** `AHashMap`, `AHashSet`, `Debug`. This is research code that nobody has audited.
+- **Not here:** `AHashMap`, `AHashSet` (Rattle's map with contracts needs a hasher that the `Hasher` model
+  describes, and aHash isn't one), `set_random_source`, `Debug`. This is research code that nobody has audited.
 
 ## Set up
 
 Rattle builds on x86-64 Linux only. On another system, work in a Linux machine that has a built checkout of
 [Rattle](https://github.com/anthropics/rattle). This library is proved with Rattle's commit `3237c1496`.
 
-1. Look for a checkout of `ahash-rattle`. If there is none, clone `https://github.com/jiayaoqijia/ahash-rattle.git`
-   beside the project.
+1. Look for checkouts of `ahash-rattle` and `getrandom-rattle`. If there are none, clone
+   `https://github.com/jiayaoqijia/ahash-rattle.git` and `https://github.com/jiayaoqijia/getrandom-rattle.git` beside
+   the project.
 2. Add this to the project's `MODULE.bazel`, with the real paths. Every module has to use the same `rattle`.
 
    ```starlark
    bazel_dep(name = "rattle")
    local_path_override(module_name = "rattle", path = "../rattle/rattle")
+
+   bazel_dep(name = "getrandom_rattle")
+   local_path_override(module_name = "getrandom_rattle", path = "../getrandom-rattle")
 
    bazel_dep(name = "ahash_rattle")
    local_path_override(module_name = "ahash_rattle", path = "../ahash-rattle")
@@ -64,7 +72,9 @@ has the words:
 |:--|:--|
 | `RandomState::with_seeds(a, b, c, d)` | `result ≡ seeded a b c d` |
 | `state.build_hasher()` | `result ≡ start state.now` |
-| `AHasher::default()` | `start fixed` |
+| `RandomState::from_keys(&a, &b, c)` | `result ≡ mixed (keys_of a.now) (keys_of b.now) c` |
+| `RandomState::new()` | `(a : Keys) × (b : Keys) × (c : ℕ) × (result ≡ mixed a b c)` |
+| `AHasher::default()` | `(s : Keys) × (result ≡ start s)` |
 | `h.write(b)` | `h.new ≡ write b.now h.old` |
 | `h.write_u64(x)`, and `u8`, `u16`, `u32`, `usize` | `h.new ≡ update x h.old` |
 | `h.write_u128(x)` | `h.new ≡ wide x h.old` |

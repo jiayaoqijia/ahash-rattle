@@ -23,6 +23,7 @@ These count as security bugs:
 These are known, so they need no report:
 
 - Differences in time between seeds or messages.
+- `RandomState::new` and `AHasher::default` end the program if the system gives no random bytes, as the crate does.
 - Numbers written with `write_u8` to `write_u64` and `write_usize` depend on the first two seeds only, as in the crate.
 - A program can end because it has no stack or heap left.
 

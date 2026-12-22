@@ -1,7 +1,8 @@
 """The hash function aHash (its fallback hasher) in Rattle, with proofs.
 
-Rattle has no package manager, so this module finds Rattle by path: clone
-https://github.com/anthropics/rattle beside this repository, or change the path below.
+Rattle has no package manager, so this module finds Rattle and getrandom-rattle by path: clone
+https://github.com/anthropics/rattle and https://github.com/jiayaoqijia/getrandom-rattle beside this
+repository, or change the paths below.
 """
 
 module(name = "ahash_rattle")
@@ -10,4 +11,10 @@ bazel_dep(name = "rattle")
 local_path_override(
     module_name = "rattle",
     path = "../rattle/rattle",
+)
+
+bazel_dep(name = "getrandom_rattle")
+local_path_override(
+    module_name = "getrandom_rattle",
+    path = "../getrandom-rattle",
 )

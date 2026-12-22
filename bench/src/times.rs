@@ -60,6 +60,9 @@ pub fn all() {
     time!("hash_one of a str of 10 bytes", 1_000_000, {
         black_box(state.hash_one(black_box("aHash-text")));
     });
+    time!("RandomState::new and hash_one of a u64", 1_000_000, {
+        black_box(RandomState::new().hash_one(black_box(12345u64)));
+    });
     time!("write_u64 four times, finish", 1_000_000, {
         let mut hasher = state.build_hasher();
         hasher.write_u64(black_box(1));

@@ -1,13 +1,64 @@
 // Copyright 2026 The ahash-rattle Authors
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! `RandomState`, from fixed seeds, and `BuildHasher`.
+//! `RandomState`, from seeds that the program gives or from random ones, and `BuildHasher`.
 
 use crate::hasher::AHasher;
+use crate::operations::read_u64;
 use std::hash::{BuildHasher, Hash};
 use std::marker::Model;
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// What the process draws once from the system: two sets of keys, and where the count of `RandomState::new`
+/// starts and how far it goes each time.
+#[derive(Drop)]
+struct Drawn {
+    first: [u64; 4],
+    second: [u64; 4],
+    start: usize,
+    step: usize,
+}
+
+static DRAWN: OnceLock<Drawn> = OnceLock::new();
+
+/// How many times the process took a new number for `RandomState::new` or `generate_with`
+static TAKEN: AtomicUsize = AtomicUsize::new(0);
+
+/// 80 bytes from the system. The crate ends the program if the system has none, and so does this.
+#[partial]
+#[unconfined]
+fn draw() -> Drawn {
+    let mut bytes = [0u8; 80];
+    if getrandom::fill(&mut bytes).is_err() {
+        panic!("getrandom::fill() failed.");
+    }
+    Drawn {
+        first: [read_u64(&bytes, 0), read_u64(&bytes, 8), read_u64(&bytes, 16), read_u64(&bytes, 24)],
+        second: [read_u64(&bytes, 32), read_u64(&bytes, 40), read_u64(&bytes, 48), read_u64(&bytes, 56)],
+        start: read_u64(&bytes, 64) as usize,
+        step: (read_u64(&bytes, 72) | 1) as usize,
+    }
+}
+
+/// The random keys of this process, drawn at the first call
+#[partial]
+#[unconfined]
+fn drawn() -> &'static Drawn {
+    DRAWN.get_or_init(|| draw())
+}
+
+/// A new number each time: where the count starts, and a step for each call before
+#[partial]
+#[unconfined]
+fn next_number() -> usize {
+    let drawn = drawn();
+    let taken = TAKEN.fetch_add(1, Ordering::Relaxed);
+    drawn.start.wrapping_add(taken.wrapping_mul(drawn.step))
+}
 
 ghost { from Rattle.core.specs.Traits.Clone use Equal, always };
+ghost { from native.List use get_or };
 
 /// The keys of the hashers that it builds. Contracts see it as `specs.Keys`.
 #[derive(Drop)]
@@ -37,17 +88,64 @@ impl RandomState {
         }
     }
 
-    /// The keys of `AHasher::default`
-    #[inline]
+    /// The keys of `AHasher::default`: the first that the process drew
+    #[partial]
+    #[unconfined]
     pub(crate) fn with_fixed_keys() -> RandomState
-        ensures { result ≡ specs.fixed }
+        ensures { (s : specs.Keys) × (result ≡ s) }
     {
-        RandomState {
-            k0: 0x243f_6a88_85a3_08d3,
-            k1: 0x1319_8a2e_0370_7344,
-            k2: 0xa409_3822_299f_31d0,
-            k3: 0x082e_fa98_ec4e_6c89,
+        let [k0, k1, k2, k3] = drawn().first;
+        RandomState { k0, k1, k2, k3 }
+    }
+
+    /// Keys from a hasher of the keys `a` that has `c` written: each takes two words of `b`. The crate keeps this
+    /// private. Here it is public, so that its keys can be checked.
+    #[inline]
+    pub fn from_keys(a: &[u64; 4], b: &[u64; 4], c: usize) -> RandomState
+        ensures {
+            result ≡ specs.mixed (specs.keys_of a.now) (specs.keys_of b.now) c
         }
+    {
+        let &[k0, k1, k2, k3] = a;
+        let mut hasher = AHasher::from_random_state(&RandomState { k0, k1, k2, k3 });
+        hasher.write_usize(c);
+        RandomState {
+            k0: mix(&hasher, b[0], b[2]),
+            k1: mix(&hasher, b[1], b[3]),
+            k2: mix(&hasher, b[2], b[1]),
+            k3: mix(&hasher, b[3], b[0]),
+        }
+    }
+
+    /// New random keys. The process draws two sets of keys at the first call, and each call takes a new number
+    /// as well, so two calls give different keys.
+    #[partial]
+    #[unconfined]
+    pub fn new() -> RandomState
+        ensures { (a : specs.Keys) × (b : specs.Keys) × (c : ℕ) × (result ≡ specs.mixed a b c) }
+    {
+        let drawn = drawn();
+        RandomState::from_keys(&drawn.first, &drawn.second, next_number())
+    }
+
+    /// Keys from four seeds, and from what the process drew: they differ between processes, and between calls.
+    #[partial]
+    #[unconfined]
+    pub fn generate_with(k0: u64, k1: u64, k2: u64, k3: u64) -> RandomState
+        ensures { (a : specs.Keys) × (c : ℕ) × (result ≡ specs.mixed a (specs.keys k0 k1 k2 k3) c) }
+    {
+        let drawn = drawn();
+        RandomState::from_keys(&drawn.first, &[k0, k1, k2, k3], next_number())
+    }
+
+    /// Keys from one seed and what the process drew: in one process, the same seed gives the same keys.
+    #[partial]
+    #[unconfined]
+    pub fn with_seed(key: usize) -> RandomState
+        ensures { (a : specs.Keys) × (b : specs.Keys) × (result ≡ specs.mixed a b key) }
+    {
+        let drawn = drawn();
+        RandomState::from_keys(&drawn.first, &drawn.second, key)
     }
 
     /// The four words
@@ -72,6 +170,27 @@ impl RandomState {
         let mut hasher = self.build_hasher();
         x.hash(&mut hasher);
         hasher.finish()
+    }
+}
+
+/// Two words, written to a copy of a hasher, and its `finish`
+#[inline]
+fn mix(hasher: &AHasher, l: u64, r: u64) -> u64
+    ensures { result ≡ specs.finish (specs.update r (specs.update l hasher.now)) }
+{
+    let mut h = hasher.clone();
+    h.write_u64(l);
+    h.write_u64(r);
+    h.finish()
+}
+
+/// `RandomState::new`
+impl Default for RandomState {
+    #[partial]
+    #[unconfined]
+    #[inline]
+    fn default() -> RandomState {
+        RandomState::new()
     }
 }
 

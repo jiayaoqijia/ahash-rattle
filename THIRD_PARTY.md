@@ -14,7 +14,13 @@ was taken.
 |:--|:--|
 | `ahash/src/hasher.rt`, `ahash/specs/Lib.antt` | `fallback_hash.rs`: `AHasher`, `update`, `hash_in`, `hash_in_long`, `add_length`, `write`, `finish` |
 | `ahash/src/operations.rt` | `operations.rs`: `MULTIPLE`, `folded_multiply`, `multiply_halves`, `read_small` |
-| `ahash/src/random_state.rt` | `random_state.rs`: `with_seeds`, the fixed keys, `BuildHasher` |
+| `ahash/src/random_state.rt` | `random_state.rs`: `new`, `generate_with`, `from_keys`, `with_seed`, `with_seeds`, the keys drawn once, `BuildHasher` |
+
+## getrandom-rattle
+
+The library depends on [getrandom-rattle](https://github.com/jiayaoqijia/getrandom-rattle), by the same author under
+the GNU General Public License, version 3, for its random keys. It is a module of its own, and none of its files is
+copied here.
 
 ## highway-rattle, subtle-rattle, sm3-rattle and sha1-rattle
 

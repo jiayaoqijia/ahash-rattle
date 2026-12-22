@@ -4,6 +4,25 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
+from Rattle.ahash.crate.needs use
+    random_state-impl-RandomState-generate_with-returns-goal, random_state-impl-RandomState-new-returns-goal,
+    random_state-impl-RandomState-with_seed-returns-goal
+from Rattle.ahash.specs use keys_of
 from Rattle.core.specs.Lemmas.Auto use auto
+from native.List use get_elem?-eq-get_or
 
-pub ruleset default_tactic = (auto)
+pub ruleset default_tactic = (auto, get_elem?-eq-get_or)
+
+-- The keys come from what the process drew, which a contract can't see: the answers name them.
+pub random_state-impl-RandomState-new-returns {𝓁} : random_state-impl-RandomState-new-returns-goal {𝓁}
+random_state-impl-RandomState-new-returns known =
+    (keys_of known.drawn-drawn.result.now.first, keys_of known.drawn-drawn.result.now.second, known.next_number.result,
+     known.from_keys.ensures.value)
+
+pub random_state-impl-RandomState-generate_with-returns {𝓁} : random_state-impl-RandomState-generate_with-returns-goal {𝓁}
+random_state-impl-RandomState-generate_with-returns known =
+    (keys_of known.drawn-drawn.result.now.first, known.next_number.result, known.from_keys.ensures.value)
+
+pub random_state-impl-RandomState-with_seed-returns {𝓁} : random_state-impl-RandomState-with_seed-returns-goal {𝓁}
+random_state-impl-RandomState-with_seed-returns known =
+    (keys_of known.drawn-drawn.result.now.first, keys_of known.drawn-drawn.result.now.second, known.from_keys.ensures.value)

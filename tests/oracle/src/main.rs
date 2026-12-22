@@ -10,7 +10,8 @@
 //! - `w`: a write of LENGTH bytes, another write, and a copy of the hasher
 //! - `n`: numbers of each width
 //! - `h`: `hash_one` and `Hash` of values of several types
-//! - `d`: the default hasher
+//! - `d`: the hasher of the first fixed keys, which `AHasher::default` has without random numbers
+//! - `s`: `RandomState::with_seed`, with writes and numbers
 
 mod api;
 #[path = "../../vector_test/src/bytes.rs"]
@@ -33,7 +34,7 @@ fn main() {
         lengths.push((600 + random.next() % 10_000) as usize);
     }
     for len in lengths {
-        for kind in [b'w', b'n', b'h', b'd'] {
+        for kind in [b'w', b'n', b'h', b'd', b's'] {
             for _ in 0..4 {
                 let seed = random.next();
                 write!(out, "{} {seed} {len} ", kind as char).unwrap();

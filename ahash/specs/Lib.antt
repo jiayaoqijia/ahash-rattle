@@ -121,3 +121,16 @@ wide number = absorb (bit_and number (2 ^ 64 - 1)) (number / 2 ^ 64)
 -- `finish`: the folded product of the buffer, turned by the buffer's lowest six bits
 abbrev pub finish : Hasher → ℕ
 finish it = rotate_left 64 (folded it.b0 it.b1) (bit_and it.b0 63)
+
+-- ---- Keys from other keys, as `RandomState::new`, `generate_with` and `with_seed` make them
+
+-- A hasher of the keys `a`, with `c` written, hashes each two words of `b` into one key.
+abbrev pub mix : (a : Keys) (c l r : ℕ) → ℕ
+mix a c l r = finish (update r (update l (update c (start a))))
+
+abbrev pub mixed : (a b : Keys) (c : ℕ) → Keys
+mixed a b c = keys (mix a c b.s0 b.s2) (mix a c b.s1 b.s3) (mix a c b.s2 b.s1) (mix a c b.s3 b.s0)
+
+-- The keys in a list of four words
+abbrev pub keys_of : List ℕ → Keys
+keys_of it = keys (get_or it 0 0) (get_or it 1 0) (get_or it 2 0) (get_or it 3 0)
