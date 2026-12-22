@@ -1,0 +1,240 @@
+// Copyright 2026 The ahash-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! `AHasher`, the crate's fallback hasher.
+
+use crate::operations::{folded_multiply, multiply_halves, read_small, read_u64, MULTIPLE};
+use crate::random_state::RandomState;
+use std::hash::Hasher;
+use std::marker::Model;
+
+ghost { from Rattle.core.specs.Traits.Clone use Equal, always };
+
+/// A hasher. Contracts see it as `specs.Hasher`: the buffer, the keys and their increments.
+#[derive(Drop)]
+pub struct AHasher {
+    b0: u64,
+    b1: u64,
+    k0: u64,
+    k1: u64,
+    i0: u64,
+    i1: u64,
+}
+
+impl Model for AHasher {
+    ghost Value = { specs.Hasher };
+    ghost AHasher = { λ b0 b1 k0 k1 i0 i1. specs.held b0 b1 k0 k1 i0 i1 };
+}
+
+impl AHasher {
+    /// A hasher from the keys of a `RandomState`
+    #[inline(always)]
+    pub(crate) fn from_random_state(state: &RandomState) -> AHasher
+        ensures { result ≡ specs.start state.now }
+    {
+        let (k0, k1, k2, k3) = state.seeds();
+        AHasher {
+            b0: k0,
+            b1: k1,
+            k0: k2,
+            k1: k3,
+            i0: k0.wrapping_add(k2) | 1,
+            i1: k1.wrapping_add(k3) | 1,
+        }
+    }
+
+    /// One word into the first word of the buffer
+    #[inline(always)]
+    fn update(&mut self, new_data: u64)
+        ensures { self.new ≡ specs.update new_data self.old }
+    {
+        self.b0 = folded_multiply(new_data ^ self.b0, MULTIPLE);
+    }
+
+    /// A block of two words. The new buffer is not symmetric in the halves of the product.
+    #[inline(always)]
+    fn hash_in(&mut self, low: u64, high: u64)
+        ensures { self.new ≡ specs.absorb low high self.old }
+    {
+        let (product_low, product_high) = multiply_halves(low ^ self.k0, high ^ self.k1);
+        let added = self.b0;
+        self.b0 = self.b1.wrapping_add(product_high);
+        self.b1 = added.rotate_left(25) ^ product_low;
+        self.k0 = self.k0.wrapping_add(self.i0);
+        self.k1 = self.k1.wrapping_add(self.i1);
+    }
+
+    /// Two blocks of 16 bytes from `at` on
+    #[inline(always)]
+    fn hash_in_pair(&mut self, data: &[u8], at: usize)
+        requires { at + 32 ≤ length data.now }
+        ensures { self.new ≡ specs.pair at data.now self.old }
+    {
+        self.hash_in(read_u64(data, at), read_u64(data, at + 8));
+        self.hash_in(read_u64(data, at + 16), read_u64(data, at + 24));
+    }
+
+    /// `write` for more than 32 bytes: the last 32, then each 32 from the start while more than 32 are left
+    #[inline(never)]
+    fn hash_in_long(&mut self, data: &[u8])
+        requires { 32 < length data.now }
+        ensures { self.new ≡ specs.pairs ((length data.now - 1) / 32) data.now (specs.pair (length data.now - 32) data.now self.old) }
+    {
+        let len = data.len();
+        self.hash_in_pair(data, len - 32);
+        let mut i: usize = 0;
+        while len - 32 * i > 32 {
+            self.hash_in_pair(data, 32 * i);
+            i += 1;
+        }
+    }
+
+    /// The length of a write. An add and not an xor, so that no input can cancel it.
+    #[inline(always)]
+    fn add_length(&mut self, length: usize)
+        ensures { self.new ≡ specs.lengthed length self.old }
+    {
+        self.b0 = self.b0.wrapping_add(length as u64).wrapping_mul(MULTIPLE);
+    }
+
+    /// Bytes. The code branches on their number only.
+    #[inline(always)]
+    pub fn write(&mut self, input: &[u8])
+        ensures { self.new ≡ specs.write input.now self.old }
+    {
+        let len = input.len();
+        self.add_length(len);
+        if len <= 16 {
+            let (low, high) = if len > 8 { (read_u64(input, 0), read_u64(input, len - 8)) } else { read_small(input) };
+            self.hash_in(low, high);
+        } else if len <= 32 {
+            self.hash_in(read_u64(input, 0), read_u64(input, 8));
+            self.hash_in(read_u64(input, len - 16), read_u64(input, len - 8));
+        } else {
+            self.hash_in_long(input);
+        }
+    }
+
+    /// A byte, as one word into the buffer
+    #[inline]
+    pub fn write_u8(&mut self, i: u8)
+        ensures { self.new ≡ specs.update i self.old }
+    {
+        self.update(i as u64);
+    }
+
+    /// Two bytes, as one word into the buffer
+    #[inline]
+    pub fn write_u16(&mut self, i: u16)
+        ensures { self.new ≡ specs.update i self.old }
+    {
+        self.update(i as u64);
+    }
+
+    /// Four bytes, as one word into the buffer
+    #[inline]
+    pub fn write_u32(&mut self, i: u32)
+        ensures { self.new ≡ specs.update i self.old }
+    {
+        self.update(i as u64);
+    }
+
+    /// A word into the buffer
+    #[inline]
+    pub fn write_u64(&mut self, i: u64)
+        ensures { self.new ≡ specs.update i self.old }
+    {
+        self.update(i);
+    }
+
+    /// 16 bytes, as one block
+    #[inline]
+    pub fn write_u128(&mut self, i: u128)
+        ensures { self.new ≡ specs.wide i self.old }
+    {
+        self.hash_in((i & 0xffff_ffff_ffff_ffff) as u64, (i >> 64) as u64);
+    }
+
+    /// A word into the buffer
+    #[inline]
+    pub fn write_usize(&mut self, i: usize)
+        ensures { self.new ≡ specs.update i self.old }
+    {
+        self.update(i as u64);
+    }
+
+    /// The hash of what was written. The hasher stays as it is.
+    #[inline]
+    pub fn finish(&self) -> u64
+        ensures { result ≡ specs.finish self.now }
+    {
+        let rot = (self.b0 & 63) as u32;
+        folded_multiply(self.b0, self.b1).rotate_left(rot)
+    }
+}
+
+impl Clone for AHasher {
+    ghost is_clone = { Equal };
+    ghost exact = { always };
+
+    #[inline]
+    fn clone(&self) -> AHasher {
+        AHasher { b0: self.b0, b1: self.b1, k0: self.k0, k1: self.k1, i0: self.i0, i1: self.i1 }
+    }
+}
+
+/// The hasher of fixed keys. The crate picks these keys at random once in a process, unless it is built without a
+/// source of random numbers. Then they are these.
+impl Default for AHasher {
+    ghost is_default = { λ it. it ≡ specs.start specs.fixed };
+
+    #[inline]
+    fn default() -> AHasher {
+        AHasher::from_random_state(&RandomState::with_fixed_keys())
+    }
+}
+
+/// The standard library's trait. Its contracts take every number as written as its bytes, which aHash doesn't do, so
+/// they say nothing about an `AHasher`: its own methods of the same names, which a call `hasher.write_u8(x)` takes,
+/// have the contracts.
+impl Hasher for AHasher {
+    #[inline]
+    fn finish(&self) -> u64 {
+        AHasher::finish(self)
+    }
+
+    #[inline]
+    fn write(&mut self, bytes: &[u8]) {
+        AHasher::write(self, bytes)
+    }
+
+    #[inline]
+    fn write_u8(&mut self, i: u8) {
+        AHasher::write_u8(self, i)
+    }
+
+    #[inline]
+    fn write_u16(&mut self, i: u16) {
+        AHasher::write_u16(self, i)
+    }
+
+    #[inline]
+    fn write_u32(&mut self, i: u32) {
+        AHasher::write_u32(self, i)
+    }
+
+    #[inline]
+    fn write_u64(&mut self, i: u64) {
+        AHasher::write_u64(self, i)
+    }
+
+    #[inline]
+    fn write_u128(&mut self, i: u128) {
+        AHasher::write_u128(self, i)
+    }
+
+    #[inline]
+    fn write_usize(&mut self, i: usize) {
+        AHasher::write_usize(self, i)
+    }
+}

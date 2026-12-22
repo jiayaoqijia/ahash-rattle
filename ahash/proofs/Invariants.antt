@@ -1,0 +1,17 @@
+-- Copyright 2026 The ahash-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.ahash.crate.given use hasher-impl-AHasher-hash_in_long-given
+from Rattle.ahash.specs use pair, pairs
+from RattleGenerated.Prelude use length, ℕ, ◌*◌, ◌-◌, ◌<◌, ◌≡◌
+
+-- The pairs from the start so far went in after the last 32 bytes.
+abbrev pub hasher-impl-AHasher-hash_in_long {𝓁} : hasher-impl-AHasher-hash_in_long-given {𝓁, _}
+hasher-impl-AHasher-hash_in_long = record {
+  loop-len = λ now. (32 * now.i < now.len) × (now.len ≡ length now.data.now)
+    × (now.self.old ≡ pairs now.i now.data.now (pair (now.len - 32) now.data.now now.args.self.old));
+  loop-len-measure = λ now. now.len - 32 * now.i;
+}

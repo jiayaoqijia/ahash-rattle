@@ -1,0 +1,123 @@
+-- Copyright 2026 The ahash-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- aHash's fallback hasher as a definition, on numbers and lists of bytes, from the crate's `fallback_hash.rs` and
+-- `operations.rs` with `folded_multiply`, the code that the crate builds on x86-64 without AES. A word is a number
+-- below 2 ^ 64.
+
+from Prim.Native.Nat use bit_and, bit_or, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
+from Rattle.core.specs.Numbers.Bits use of_little_endian, rotate_left
+from native.Bool use leb, ltb
+from native.List use drop, get_or, length, take
+from std.Bool use cond
+from std.List use List
+
+-- What a hasher holds: two words of buffer, two of keys, and the two increments of the keys
+pub record Hasher : Type 0 where
+  pub b0 : ℕ
+  pub b1 : ℕ
+  pub k0 : ℕ
+  pub k1 : ℕ
+  pub i0 : ℕ
+  pub i1 : ℕ
+
+abbrev pub held : (b0 b1 k0 k1 i0 i1 : ℕ) → Hasher
+held b0 b1 k0 k1 i0 i1 = record { b0 = b0; b1 = b1; k0 = k0; k1 = k1; i0 = i0; i1 = i1 }
+
+-- The four words of a `RandomState`
+pub record Keys : Type 0 where
+  pub s0 : ℕ
+  pub s1 : ℕ
+  pub s2 : ℕ
+  pub s3 : ℕ
+
+abbrev pub keys : (s0 s1 s2 s3 : ℕ) → Keys
+keys s0 s1 s2 s3 = record { s0 = s0; s1 = s1; s2 = s2; s3 = s3 }
+
+-- Knuth's multiplier, and the digits of pi that `with_seeds` and `Default` take
+abbrev pub multiple : ℕ
+multiple = 6364136223846793005
+
+-- `RandomState::with_seeds`: each seed xor a word of pi
+abbrev pub seeded : (s0 s1 s2 s3 : ℕ) → Keys
+seeded s0 s1 s2 s3 = keys (bit_xor s0 0x452821e638d01377) (bit_xor s1 0xbe5466cf34e90c6c)
+    (bit_xor s2 0xc0ac29b7c97c50dd) (bit_xor s3 0x3f84d5b5b5470917)
+
+-- The keys of `AHasher::default`, as the crate has them without a source of random numbers
+abbrev pub fixed : Keys
+fixed = keys 0x243f6a8885a308d3 0x13198a2e03707344 0xa4093822299f31d0 0x082efa98ec4e6c89
+
+-- A hasher from keys: the buffer is the first two, the keys the last two, and each increment their odd sum
+abbrev pub start : Keys → Hasher
+start it = held it.s0 it.s1 it.s2 it.s3 (bit_or ((it.s0 + it.s2) % 2 ^ 64) 1) (bit_or ((it.s1 + it.s3) % 2 ^ 64) 1)
+
+-- The two halves of a product of 128 bits, and their xor
+abbrev pub product : (s by : ℕ) → ℕ
+product s by = s * by % 2 ^ 128
+
+abbrev pub folded : (s by : ℕ) → ℕ
+folded s by = bit_xor (bit_and (product s by) (2 ^ 64 - 1)) (product s by / 2 ^ 64)
+
+-- `write_u8` to `write_u64` and `write_usize`: one word into the buffer's first
+abbrev pub update : (x : ℕ) → Hasher → Hasher
+update x it = record it { b0 = folded (bit_xor x it.b0) multiple }
+
+-- `hash_in`: a block of two words, xor the keys, multiplied; then the keys go up by their increments.
+abbrev pub absorb : (low high : ℕ) → Hasher → Hasher
+absorb low high it =
+    let p = product (bit_xor low it.k0) (bit_xor high it.k1) in
+    record it {
+      b0 = (it.b1 + p / 2 ^ 64) % 2 ^ 64;
+      b1 = bit_xor (rotate_left 64 it.b0 25) (bit_and p (2 ^ 64 - 1));
+      k0 = (it.k0 + it.i0) % 2 ^ 64;
+      k1 = (it.k1 + it.i1) % 2 ^ 64 }
+
+-- The length of a write goes into the buffer first.
+abbrev pub lengthed : (len : ℕ) → Hasher → Hasher
+lengthed len it = record it { b0 = (it.b0 + len) % 2 ^ 64 * multiple % 2 ^ 64 }
+
+-- The `n` bytes from `at` on as a number, the lowest first
+abbrev pub word : (n at : ℕ) → List ℕ → ℕ
+word n at bytes = of_little_endian (take n (drop at bytes))
+
+-- The block of a write of at most 16 bytes, as `read_small` and `write` read it
+abbrev pub short_low : List ℕ → ℕ
+short_low bytes =
+    let len = length bytes in
+    cond (ltb 8 len) (word 8 0 bytes) (cond (leb 4 len) (word 4 0 bytes) (cond (leb 2 len) (word 2 0 bytes)
+      (cond (leb 1 len) (get_or bytes 0 0) 0)))
+
+abbrev pub short_high : List ℕ → ℕ
+short_high bytes =
+    let len = length bytes in
+    cond (ltb 8 len) (word 8 (len - 8) bytes) (cond (leb 4 len) (word 4 (len - 4) bytes)
+      (cond (leb 1 len) (get_or bytes (len - 1) 0) 0))
+
+-- Two blocks of 16 bytes from `at` on
+abbrev pub pair : (at : ℕ) → List ℕ → Hasher → Hasher
+pair at bytes it =
+    absorb (word 8 (at + 16) bytes) (word 8 (at + 24) bytes) (absorb (word 8 at bytes) (word 8 (at + 8) bytes) it)
+
+-- The first `n` pairs of a long write, from the start
+abbrev pub pairs : (n : ℕ) → List ℕ → Hasher → Hasher
+pairs zero _ it = it
+pairs (suc n) bytes it = pair (32 * n) bytes (pairs n bytes it)
+
+-- `write`: the length, then the blocks. Up to 16 bytes make one block; up to 32, the first 16 and the last 16; more,
+-- the last 32 and then each 32 from the start while more than 32 are left.
+abbrev pub write : List ℕ → Hasher → Hasher
+write bytes it =
+    let len = length bytes in
+    let s = lengthed len it in
+    cond (leb len 16) (absorb (short_low bytes) (short_high bytes) s)
+      (cond (leb len 32)
+        (absorb (word 8 (len - 16) bytes) (word 8 (len - 8) bytes) (absorb (word 8 0 bytes) (word 8 8 bytes) s))
+        (pairs ((len - 1) / 32) bytes (pair (len - 32) bytes s)))
+
+-- `write_u128`: one block
+abbrev pub wide : (number : ℕ) → Hasher → Hasher
+wide number = absorb (bit_and number (2 ^ 64 - 1)) (number / 2 ^ 64)
+
+-- `finish`: the folded product of the buffer, turned by the buffer's lowest six bits
+abbrev pub finish : Hasher → ℕ
+finish it = rotate_left 64 (folded it.b0 it.b1) (bit_and it.b0 63)

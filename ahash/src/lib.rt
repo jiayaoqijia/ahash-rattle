@@ -1,0 +1,15 @@
+// Copyright 2026 The ahash-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The hash function aHash, as the crate `ahash` 0.8.17 builds it on x86-64 without AES instructions: its fallback
+//! hasher, with `RandomState` from fixed seeds.
+
+#![targets("x86_64-linux")]
+#![total]
+
+mod hasher;
+mod operations;
+mod random_state;
+
+pub use hasher::AHasher;
+pub use random_state::RandomState;

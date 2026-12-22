@@ -1,0 +1,12 @@
+# Writes cases for the vector test, with the results that the Rust crate gives.
+[package]
+name = "oracle"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+publish = false
+
+# Without a source of random numbers, so that `AHasher::default` has the fixed keys. Without AES in the target's
+# features, the crate builds its fallback hasher, which is the one ported.
+[dependencies]
+ahash = { version = "=0.8.17", default-features = false, features = ["std"] }

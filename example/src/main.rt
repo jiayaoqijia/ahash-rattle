@@ -1,0 +1,50 @@
+// Copyright 2026 The ahash-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The hash of a record with fixed seeds, and proofs of what it is.
+
+#![targets("x86_64-linux")]
+
+use ahash::{AHasher, RandomState};
+
+ghost { from Rattle.ahash.specs use finish, seeded, start, update, write };
+
+/// The hash of a record of a name and a number, with seeds that every run of the program shares
+#[total]
+pub fn record_hash(seeds: (u64, u64, u64, u64), name: &[u8], number: u64) -> u64
+    ensures { result ≡ finish (update number (write name.now (start (seeded seeds.0 seeds.1 seeds.2 seeds.3)))) }
+{
+    let state = RandomState::with_seeds(seeds.0, seeds.1, seeds.2, seeds.3);
+    let mut hasher = state.build_hasher();
+    hasher.write(name);
+    hasher.write_u64(number);
+    hasher.finish()
+}
+
+/// A copy of a hasher goes on as the hasher would.
+#[total]
+pub fn copies_agree(hasher: &AHasher, more: &[u8]) -> bool
+    ensures { result ≡ true }
+{
+    let mut a = hasher.clone();
+    let mut b = hasher.clone();
+    a.write(more);
+    b.write(more);
+    a.finish() == b.finish()
+}
+
+#[unconfined]
+fn main() {
+    let seeds = (1, 2, 3, 4);
+    println!("record: {:016x}", record_hash(seeds, b"lamp", 7));
+    let state = RandomState::with_seeds(1, 2, 3, 4);
+    println!("hash_one(\"desk\"): {:016x}", state.hash_one("desk"));
+    println!("default, \"aHash\": {:016x}", {
+        let mut hasher = AHasher::default();
+        hasher.write(b"aHash");
+        hasher.finish()
+    });
+    assert!(record_hash(seeds, b"lamp", 7) == record_hash(seeds, b"lamp", 7));
+    assert!(record_hash(seeds, b"lamp", 7) != record_hash(seeds, b"lamp", 8));
+    assert!(copies_agree(&AHasher::default(), b"desk"));
+}

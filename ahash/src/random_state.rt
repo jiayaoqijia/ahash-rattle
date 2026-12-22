@@ -1,0 +1,95 @@
+// Copyright 2026 The ahash-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! `RandomState`, from fixed seeds, and `BuildHasher`.
+
+use crate::hasher::AHasher;
+use std::hash::{BuildHasher, Hash};
+use std::marker::Model;
+
+ghost { from Rattle.core.specs.Traits.Clone use Equal, always };
+
+/// The keys of the hashers that it builds. Contracts see it as `specs.Keys`.
+#[derive(Drop)]
+pub struct RandomState {
+    k0: u64,
+    k1: u64,
+    k2: u64,
+    k3: u64,
+}
+
+impl Model for RandomState {
+    ghost Value = { specs.Keys };
+    ghost RandomState = { λ k0 k1 k2 k3. specs.keys k0 k1 k2 k3 };
+}
+
+impl RandomState {
+    /// Keys from four seeds. The same seeds give the same hashes, in every process.
+    #[inline]
+    pub const fn with_seeds(k0: u64, k1: u64, k2: u64, k3: u64) -> RandomState
+        ensures { result ≡ specs.seeded k0 k1 k2 k3 }
+    {
+        RandomState {
+            k0: k0 ^ 0x4528_21e6_38d0_1377,
+            k1: k1 ^ 0xbe54_66cf_34e9_0c6c,
+            k2: k2 ^ 0xc0ac_29b7_c97c_50dd,
+            k3: k3 ^ 0x3f84_d5b5_b547_0917,
+        }
+    }
+
+    /// The keys of `AHasher::default`
+    #[inline]
+    pub(crate) fn with_fixed_keys() -> RandomState
+        ensures { result ≡ specs.fixed }
+    {
+        RandomState {
+            k0: 0x243f_6a88_85a3_08d3,
+            k1: 0x1319_8a2e_0370_7344,
+            k2: 0xa409_3822_299f_31d0,
+            k3: 0x082e_fa98_ec4e_6c89,
+        }
+    }
+
+    /// The four words
+    #[inline(always)]
+    pub(crate) fn seeds(&self) -> (u64, u64, u64, u64)
+        ensures { result ≡ (self.now.s0, self.now.s1, self.now.s2, self.now.s3) }
+    {
+        (self.k0, self.k1, self.k2, self.k3)
+    }
+
+    /// A hasher with these keys
+    #[inline]
+    pub fn build_hasher(&self) -> AHasher
+        ensures { result ≡ specs.start self.now }
+    {
+        AHasher::from_random_state(self)
+    }
+
+    /// The hash of one value: a new hasher, the value's `Hash`, and `finish`
+    #[inline]
+    pub fn hash_one<T: Hash + Drop>(&self, x: T) -> u64 {
+        let mut hasher = self.build_hasher();
+        x.hash(&mut hasher);
+        hasher.finish()
+    }
+}
+
+impl Clone for RandomState {
+    ghost is_clone = { Equal };
+    ghost exact = { always };
+
+    #[inline]
+    fn clone(&self) -> RandomState {
+        RandomState { k0: self.k0, k1: self.k1, k2: self.k2, k3: self.k3 }
+    }
+}
+
+impl BuildHasher for RandomState {
+    type Hasher = AHasher;
+
+    #[inline]
+    fn build_hasher(&self) -> AHasher {
+        AHasher::from_random_state(self)
+    }
+}

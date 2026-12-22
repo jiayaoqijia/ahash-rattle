@@ -1,0 +1,76 @@
+// Copyright 2026 The ahash-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The arithmetic of the fallback hasher, from the crate's `operations.rs`.
+
+use core::slice::copy_chunk_at;
+
+/// Knuth's multiplier
+pub(crate) const MULTIPLE: u64 = 6364136223846793005;
+
+/// The xor of the two halves of the product of 128 bits
+#[inline(always)]
+pub(crate) fn folded_multiply(s: u64, by: u64) -> u64
+    ensures { result ≡ specs.folded s by }
+{
+    let result = (s as u128).wrapping_mul(by as u128);
+    ((result & 0xffff_ffff_ffff_ffff) as u64) ^ ((result >> 64) as u64)
+}
+
+/// The lower and the upper half of the product of 128 bits
+#[inline(always)]
+pub(crate) fn multiply_halves(s: u64, by: u64) -> (u64, u64)
+    ensures { result.0 ≡ bit_and (specs.product s by) (2 ^ 64 - 1) }
+    ensures { result.1 ≡ specs.product s by / 2 ^ 64 }
+{
+    let result = (s as u128).wrapping_mul(by as u128);
+    ((result & 0xffff_ffff_ffff_ffff) as u64, (result >> 64) as u64)
+}
+
+/// The 8 bytes from `at` on, the lowest first
+#[inline(always)]
+pub(crate) fn read_u64(bytes: &[u8], at: usize) -> u64
+    requires { at + 8 ≤ length bytes.now }
+    ensures { result ≡ specs.word 8 at bytes.now }
+{
+    u64::from_le_bytes(copy_chunk_at::<u8, 8>(bytes, at))
+}
+
+/// The 4 bytes from `at` on, the lowest first
+#[inline(always)]
+fn read_u32(bytes: &[u8], at: usize) -> u64
+    requires { at + 4 ≤ length bytes.now }
+    ensures { result ≡ specs.word 4 at bytes.now }
+{
+    u32::from_le_bytes(copy_chunk_at::<u8, 4>(bytes, at)) as u64
+}
+
+/// The 2 bytes from `at` on, the lowest first
+#[inline(always)]
+fn read_u16(bytes: &[u8], at: usize) -> u64
+    requires { at + 2 ≤ length bytes.now }
+    ensures { result ≡ specs.word 2 at bytes.now }
+{
+    u16::from_le_bytes(copy_chunk_at::<u8, 2>(bytes, at)) as u64
+}
+
+/// The block of a write of at most 8 bytes. It branches on the length only.
+#[inline(always)]
+pub(crate) fn read_small(data: &[u8]) -> (u64, u64)
+    requires { length data.now ≤ 8 }
+    ensures { result.0 ≡ specs.short_low data.now }
+    ensures { result.1 ≡ specs.short_high data.now }
+{
+    let len = data.len();
+    if len >= 2 {
+        if len >= 4 {
+            (read_u32(data, 0), read_u32(data, len - 4))
+        } else {
+            (read_u16(data, 0), data[len - 1] as u64)
+        }
+    } else if len > 0 {
+        (data[0] as u64, data[0] as u64)
+    } else {
+        (0, 0)
+    }
+}
