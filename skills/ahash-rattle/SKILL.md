@@ -30,17 +30,13 @@ Before you use it, know what it doesn't give:
 Rattle builds on x86-64 Linux only. On another system, work in a Linux machine that has a built checkout of
 [Rattle](https://github.com/anthropics/rattle). This library is proved with Rattle's commit `3237c1496`.
 
-1. Look for checkouts of `ahash-rattle` and `getrandom-rattle`. If there are none, clone
-   `https://github.com/jiayaoqijia/ahash-rattle.git` and `https://github.com/jiayaoqijia/getrandom-rattle.git` beside
-   the project.
+1. Look for a checkout of `ahash-rattle`. If there is none, clone `https://github.com/jiayaoqijia/ahash-rattle.git`
+   beside the project. It has its own copy of getrandom-rattle's package `getrandom`.
 2. Add this to the project's `MODULE.bazel`, with the real paths. Every module has to use the same `rattle`.
 
    ```starlark
    bazel_dep(name = "rattle")
    local_path_override(module_name = "rattle", path = "../rattle/rattle")
-
-   bazel_dep(name = "getrandom_rattle")
-   local_path_override(module_name = "getrandom_rattle", path = "../getrandom-rattle")
 
    bazel_dep(name = "ahash_rattle")
    local_path_override(module_name = "ahash_rattle", path = "../ahash-rattle")

@@ -5,7 +5,7 @@ rattle_library(
     const_eval = True,
     visibility = ["//visibility:public"],
     deps = [
-        "@getrandom_rattle//getrandom",
+        "//getrandom",
         "@rattle//library/std",
     ],
 )

@@ -28,8 +28,9 @@ has the details.
 
 - The proof covers a program with every crate below it, and with Rattle's standard library.
 - It reaches down to the x86-64 executable.
-- No crate of this repository uses `unsafe` or calls foreign code; getrandom-rattle asks the kernel for bytes. None sets
-  `proved = False`, lists modules as `unproved` or adds an axiom.
+- No crate of this repository uses `unsafe` or calls foreign code; the package `getrandom`, copied from
+  getrandom-rattle, asks the kernel for bytes through Rattle's system call. None sets `proved = False`, lists modules
+  as `unproved` or adds an axiom.
 
 ## What is not proved
 

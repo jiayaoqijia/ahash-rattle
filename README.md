@@ -93,8 +93,9 @@ This port proves that the code computes its definition, and says nothing of its 
 - **The fallback hasher of `ahash` 0.8.17**, as the crate builds it on x86-64 without AES: `AHasher` with `write`,
   the writes of numbers and `finish`, `Default` and `Clone`, and `RandomState` with `new`, `Default`, `with_seed`,
   `generate_with`, `with_seeds`, `build_hasher`, `hash_one` and `BuildHasher`.
-- **Random keys from the system**, through [getrandom-rattle](https://github.com/jiayaoqijia/getrandom-rattle), as
-  the crate draws them with its default features.
+- **Random keys from the system**, through a copy of the package `getrandom` of
+  [getrandom-rattle](https://github.com/jiayaoqijia/getrandom-rattle), as the crate draws them with its default
+  features.
 - **Proved from a definition** of about 80 lines, whose parts have the names of the crate's.
 - **No `unsafe`.**
 
@@ -107,7 +108,6 @@ hours, needs [rustup](https://rustup.rs) and 32 GiB of memory, and has to be don
 says more. Then, from a folder that has the checkout `rattle` built in it:
 
 ```bash
-git clone https://github.com/jiayaoqijia/getrandom-rattle.git
 git clone https://github.com/jiayaoqijia/ahash-rattle.git
 cd ahash-rattle
 
@@ -130,14 +130,11 @@ crate uses its AES hasher, and every case fails.
 
 ### In your own project
 
-Add the three modules to your `MODULE.bazel`, with the paths of your checkouts:
+Add the two modules to your `MODULE.bazel`, with the paths of your checkouts:
 
 ```starlark
 bazel_dep(name = "rattle")
 local_path_override(module_name = "rattle", path = "../rattle/rattle")
-
-bazel_dep(name = "getrandom_rattle")
-local_path_override(module_name = "getrandom_rattle", path = "../getrandom-rattle")
 
 bazel_dep(name = "ahash_rattle")
 local_path_override(module_name = "ahash_rattle", path = "../ahash-rattle")
@@ -328,6 +325,7 @@ help with the language and its proofs, so install them too.
 | [`ahash/src`](ahash/src) | The code, with its contracts |
 | [`ahash/specs`](ahash/specs) | aHash's fallback hasher as a definition |
 | [`ahash/proofs`](ahash/proofs) | The proofs |
+| [`getrandom`](getrandom) | Random bytes from Linux, with proofs: a copy of getrandom-rattle's package |
 | [`example`](example) | A small program with contracts, to start from |
 | [`skills`](skills) | The [skill for AI models](#use-it-with-an-ai-model) |
 | [`tests/oracle`](tests/oracle) | A Rust program that writes test cases with the Rust crate |
