@@ -4,12 +4,12 @@
     "name": "jiayaoqijia",
     "url": "https://github.com/jiayaoqijia"
   },
-  "description": "Use ahash-rattle, the hash function aHash (the fallback hasher of the crate ahash 0.8.17) with proofs, for Rattle: AHasher and RandomState with fixed seeds, for maps and checksums that need not be cryptographic.",
+  "description": "Use ahash-rattle, the hash function aHash (the fallback hasher of the crate ahash 0.8.17) with proofs, for Rattle: AHasher and RandomState with random or fixed keys, for maps and checksums that need not be cryptographic.",
   "plugins": [
     {
       "name": "ahash-rattle",
       "source": "./",
-      "description": "Use ahash-rattle, the hash function aHash (the fallback hasher of the crate ahash 0.8.17) with proofs, for Rattle: AHasher and RandomState with fixed seeds, for maps and checksums that need not be cryptographic."
+      "description": "Use ahash-rattle, the hash function aHash (the fallback hasher of the crate ahash 0.8.17) with proofs, for Rattle: AHasher and RandomState with random or fixed keys, for maps and checksums that need not be cryptographic."
     }
   ]
 }
