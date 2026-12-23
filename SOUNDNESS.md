@@ -10,8 +10,10 @@ has the details.
 **Every function computes what [`ahash/specs/Lib.antt`](ahash/specs/Lib.antt) defines**, for every seed and input:
 
 - `RandomState::with_seeds` gives the seeds xor four words of pi, and `build_hasher` a hasher whose buffer is the
-  first two keys, whose keys are the last two, and whose increments are their odd sums. `AHasher::default` is that
-  hasher for the fixed keys.
+  first two keys, whose keys are the last two, and whose increments are their odd sums.
+- `RandomState::from_keys(a, b, c)` gives the keys that a hasher of the keys `a`, with `c` written, makes from each
+  two words of `b`. `new`, `Default`, `with_seed` and `generate_with` give such keys, from keys that the process
+  drew from the system, and `AHasher::default` the hasher of some keys.
 - `write` adds the length into the buffer and then takes the blocks that `write` of the definition names: one for up
   to 16 bytes, read as `read_small` reads them; the first and the last 16 for up to 32; and for more, the last 32 and
   then each 32 from the start while more than 32 are left.
@@ -26,18 +28,20 @@ has the details.
 
 - The proof covers a program with every crate below it, and with Rattle's standard library.
 - It reaches down to the x86-64 executable.
-- No crate uses `unsafe` or calls foreign code. None sets `proved = False`, lists modules as `unproved` or adds an
-  axiom.
+- No crate of this repository uses `unsafe` or calls foreign code; the package `getrandom`, copied from
+  getrandom-rattle, asks the kernel for bytes through Rattle's system call. None sets `proved = False`, lists modules
+  as `unproved` or adds an axiom.
 
 ## What is not proved
 
 | Question | What there is instead |
 |:--|:--|
-| Is the definition aHash's fallback hasher? | Tested only. It is written from the crate's `fallback_hash.rs`, and 12,944 cases give the same results as the crate. No standard defines aHash, and the crate publishes no fixed results |
+| Is the definition aHash's fallback hasher? | Tested only. It is written from the crate's `fallback_hash.rs`, and 16,180 cases give the same results as the crate. No standard defines aHash, and the crate publishes no fixed results |
 | What do the standard library's `Hasher` and `BuildHasher` say? | Nothing about an `AHasher`. Their contracts take every number as written as its bytes, and aHash doesn't do that. `AHasher`'s own methods of the same names have the contracts, and a call `hasher.write_u8(x)` takes them. `hash_one` and `Hash` have no contract on the number |
 | Is the hash good, or hard to attack? | No claim. aHash is not a cryptographic hash |
 | Does the time depend on the seeds or the message? | Nothing is proved about time |
-| The AES hasher, `RandomState::new`, `Default` and `with_seed`, `AHashMap`, `AHashSet` | Not here |
+| Which keys the system gave, whether they are random, and that `with_seed` gives the same keys twice | Tested only. A contract can't see what the system answered |
+| The AES hasher, `set_random_source`, `AHashMap`, `AHashSet` | Not here. Rattle's hash map with contracts needs a hasher that its `Hasher` model describes, and aHash isn't one: see the [README](README.md#what-is-missing) |
 | Is it fast? | [Benchmarks](README.md#benchmarks), and nothing is proved |
 | Can a program run out of memory or stack? | Nothing. Either one ends the program, and the theorem allows that |
 

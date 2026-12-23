@@ -14,7 +14,7 @@
   <a href="#formal-verification"><img src="https://img.shields.io/badge/proofs-machine--checked-brightgreen" alt="proofs: machine-checked" /></a>
   <img src="https://img.shields.io/badge/unsafe-none-brightgreen" alt="unsafe: none" />
   <img src="https://img.shields.io/badge/axioms-none-brightgreen" alt="axioms: none" />
-  <a href="#tests"><img src="https://img.shields.io/badge/tested%20against%20ahash%200.8.17-12%2C944%20cases-blue" alt="tested against ahash 0.8.17: 12,944 cases" /></a>
+  <a href="#tests"><img src="https://img.shields.io/badge/tested%20against%20ahash%200.8.17-16%2C180%20cases-blue" alt="tested against ahash 0.8.17: 16,180 cases" /></a>
   <a href="#what-the-proofs-rest-on"><img src="https://img.shields.io/badge/constant%20time-not%20proved-red" alt="constant time: not proved" /></a>
 </p>
 
@@ -53,10 +53,12 @@
 > **This is one of the crate's two hashers: the fallback.** `ahash` picks one when it is compiled: the AES hasher if
 > the target has AES instructions (as with `-C target-cpu=native` on most x86-64 machines), and else the fallback,
 > which a plain `cargo build` for x86-64 gives. The two give different numbers. **Proved:** every write and `finish`
-> give what the definition here says, for every seed and input. **Only tested:** that the definition is the crate's
-> fallback hasher, in 12,944 cases. **Missing:** the AES hasher, random seeds (`RandomState::new`, `Default`,
-> `with_seed`), `AHashMap` and `AHashSet`. **Limits:** the standard library's `Hasher` contracts say nothing about an
-> `AHasher`, nothing about time, and **it is about 1.4 times slower than the crate**; see [Benchmarks](#benchmarks).
+> give what the definition here says, for every seed and input, and random keys are the definition's mix of keys
+> that the process drew from the system. **Only tested:** that the definition is the crate's fallback hasher, in
+> 16,180 cases. **Missing:** the AES hasher, `set_random_source`, and `AHashMap` and `AHashSet`, because Rattle's
+> hash maps promise nothing for a hasher like aHash (see [What is missing](#what-is-missing)). **Limits:** the
+> standard library's `Hasher` contracts say nothing about an `AHasher`; nothing is proved about which keys the system
+> gave, or about time; and **it is about 1.5 times slower than the crate**; see [Benchmarks](#benchmarks).
 
 aHash is a fast keyed hash for hash maps, by Tom Kaitchuck. Its fallback hasher keeps a buffer of two words and two
 keys, and each block of 16 bytes goes in through a product of 64 by 64 bits whose halves are folded into the buffer.
@@ -75,12 +77,13 @@ assert!(hasher.finish() == 0x261c_7646_a61b_e462);
 | Claim | Basis |
 |:--|:--|
 | `write`, `write_u8` to `write_u128`, `write_usize` and `finish` give the definition's values, for every seed and input | **Proved** |
-| `with_seeds`, `build_hasher` and `AHasher::default` start from the definition's keys | **Proved** |
+| `with_seeds`, `from_keys` and `build_hasher` give the definition's keys | **Proved** |
+| `RandomState::new`, `with_seed`, `generate_with` and `AHasher::default` give the definition's mix of some keys | **Proved**; which keys, only **tested** |
 | Nothing reads or writes memory that it shouldn't, and no call panics | **Proved**, for every input |
-| It gives the same results as the crate's fallback hasher, in 12,944 cases | **Tested** |
+| It gives the same results as the crate's fallback hasher, in 16,180 cases | **Tested** |
 | The standard library's `Hasher` contracts say what an `AHasher` gives | **No**: see [What is proved](#what-is-proved) |
 | It takes the same time for every seed | **No claim** |
-| It is as fast as the Rust crate | **No**: about 1.4 times slower on long writes |
+| It is as fast as the Rust crate | **No**: about 1.5 times slower on long writes |
 
 **Related work.** The crate's [README](https://github.com/tkaitchuck/aHash) compares aHash with other hashes for maps.
 This port proves that the code computes its definition, and says nothing of its quality.
@@ -88,8 +91,11 @@ This port proves that the code computes its definition, and says nothing of its 
 ## Features
 
 - **The fallback hasher of `ahash` 0.8.17**, as the crate builds it on x86-64 without AES: `AHasher` with `write`,
-  the writes of numbers and `finish`, `Default` and `Clone`, and `RandomState` with `with_seeds`, `build_hasher`,
-  `hash_one` and `BuildHasher`.
+  the writes of numbers and `finish`, `Default` and `Clone`, and `RandomState` with `new`, `Default`, `with_seed`,
+  `generate_with`, `with_seeds`, `build_hasher`, `hash_one` and `BuildHasher`.
+- **Random keys from the system**, through a copy of the package `getrandom` of
+  [getrandom-rattle](https://github.com/jiayaoqijia/getrandom-rattle), as the crate draws them with its default
+  features.
 - **Proved from a definition** of about 80 lines, whose parts have the names of the crate's.
 - **No `unsafe`.**
 
@@ -124,7 +130,7 @@ crate uses its AES hasher, and every case fails.
 
 ### In your own project
 
-Add both modules to your `MODULE.bazel`, with the paths of your checkouts:
+Add the two modules to your `MODULE.bazel`, with the paths of your checkouts:
 
 ```starlark
 bazel_dep(name = "rattle")
@@ -192,7 +198,11 @@ A contract sees an `AHasher` as `specs.Hasher`, its six words, and a `RandomStat
 |:--|:--|
 | `RandomState::with_seeds` | `seeded`: each seed xor a word of pi |
 | `RandomState::build_hasher` | `start`: the buffer, the keys and their odd increments from the four keys |
-| `AHasher::default` | `start` of the fixed keys |
+| `RandomState::from_keys(a, b, c)` | `mixed`: a hasher of the keys `a` with `c` written hashes each two words of `b` into a key |
+| `RandomState::new`, `Default` | `mixed a b c`, for some keys `a` and `b` and number `c` |
+| `RandomState::with_seed(c)` | `mixed a b c`, for some keys `a` and `b` |
+| `RandomState::generate_with(k0, k1, k2, k3)` | `mixed a (keys k0 k1 k2 k3) c`, for some keys `a` and number `c` |
+| `AHasher::default` | `start` of some keys |
 | `AHasher::write` | `write` of the definition |
 | `write_u8`, `write_u16`, `write_u32`, `write_u64`, `write_usize` | `update` of the number |
 | `write_u128` | `wide`: the number as one block |
@@ -204,6 +214,12 @@ first. aHash doesn't do that: `write_u64(x)` folds `x` into the buffer, and isn'
 impl of `Hasher` keeps the trait's default, which promises nothing, and `AHasher` has methods of its own with the same
 names and the contracts above. A call such as `hasher.write_u64(x)` takes them. A call through the trait, as `Hash`
 makes and `hash_one` does, gets the same numbers but no contract on them.
+
+**Random keys.** The process draws 80 bytes from the system once, at the first call that needs them: two sets of four
+keys, and two numbers for the count of `new`. A contract can't see what the system gave, so the promises of `new`,
+`with_seed`, `generate_with` and `AHasher::default` say only that their keys are the definition's mix of some keys.
+They don't say that the keys are random, or that `with_seed` gives the same keys twice in one process; the tests
+check that.
 
 The [example](example/src/main.rt) proves that the hash of a record of a name and a number, with given seeds, is
 `finish (update number (write name (start (seeded …))))`.
@@ -232,9 +248,10 @@ Lines, without comments and blank ones:
 
 | Code | Contracts and specification | Proofs |
 |--:|--:|--:|
-| 279 | 120 | 15 |
+| 366 | 134 | 30 |
 
-The proofs are one loop invariant: the pairs of 32 bytes from the start so far went in after the last 32 bytes.
+The proofs are one loop invariant, the pairs of 32 bytes from the start so far went in after the last 32 bytes, and
+three answers that name the keys that the process drew.
 Rattle's default tactic proves the rest, since the definition follows the code step by step: the product of 128 bits
 and its halves, the reads of words in little-endian order, and the three lengths of a write.
 
@@ -251,8 +268,10 @@ turned by 25 to make the new `b1`. The keys then go up by their increments. A nu
 - The crate keeps the keys of a long write in a vector register, and has a path of its own for 33 to 64 bytes. Here
   the hasher's fields stay where they are, and 33 to 64 bytes take the loop of longer writes, which reads them in the
   same order, as the crate's comment says.
-- `AHasher::default` has the keys that the crate has without a source of random numbers. With its default features,
-  the crate draws them at random once in each process.
+- The crate counts the calls of `new` from the address of a constant, and adds the address of a static each time.
+  Here the start and the step of the count come from the system, with the keys. Both make a new number at each call.
+- `RandomState::from_keys`, which the crate keeps private, is public here, so that its keys can be compared with the
+  crate's.
 - The methods of `Hasher` are also methods of `AHasher` itself, so that they can have contracts. Code that calls them
   is the same.
 
@@ -261,14 +280,19 @@ turned by 25 to make the new `b1`. The keys then go up by their increments. A nu
 | Part | Available |
 |:--|:--|
 | `AHasher` | `write`, `write_u8`, `write_u16`, `write_u32`, `write_u64`, `write_u128`, `write_usize`, `finish`, `Default`, `Clone`, `Hasher` |
-| `RandomState` | `with_seeds`, `build_hasher`, `hash_one`, `Clone`, `BuildHasher` |
+| `RandomState` | `new`, `Default`, `with_seed`, `generate_with`, `with_seeds`, `from_keys`, `build_hasher`, `hash_one`, `Clone`, `BuildHasher` |
 
 ### What is missing
 
 - The AES hasher, and the choice between the two.
-- `RandomState::new`, `Default`, `generate_with`, `with_seed` and `set_random_source`, which draw random numbers or
-  depend on the crate's features.
-- `AHashMap`, `AHashSet`, the specialised hashers of nightly Rust, and `Debug`.
+- `set_random_source`, which takes a `dyn` source of numbers, and the crate's features that pick its source.
+- **`AHashMap` and `AHashSet`.** Rattle's hash map that has contracts promises a lookup only if its hasher gives each
+  key one number through the `Hasher` trait's model, where a number is written as its bytes. aHash writes a number
+  otherwise, so no model of an `AHasher` can say what it gives, and every promise of such a map would hold for no key.
+  Rattle's map for code in the Rust dialect, which promises nothing but memory safety, works with this
+  `RandomState`, as [`published.rs`](tests/vector_test/src/published.rs) shows:
+  `HashMap::with_hasher(RandomState::new())`.
+- The specialised hashers of nightly Rust, and `Debug`.
 
 ## Use it with an AI model
 
@@ -301,6 +325,7 @@ help with the language and its proofs, so install them too.
 | [`ahash/src`](ahash/src) | The code, with its contracts |
 | [`ahash/specs`](ahash/specs) | aHash's fallback hasher as a definition |
 | [`ahash/proofs`](ahash/proofs) | The proofs |
+| [`getrandom`](getrandom) | Random bytes from Linux, with proofs: a copy of getrandom-rattle's package |
 | [`example`](example) | A small program with contracts, to start from |
 | [`skills`](skills) | The [skill for AI models](#use-it-with-an-ai-model) |
 | [`tests/oracle`](tests/oracle) | A Rust program that writes test cases with the Rust crate |
@@ -309,17 +334,19 @@ help with the language and its proofs, so install them too.
 
 ## Tests
 
-The proved program computes 12,944 cases, and compares each with what the Rust crate 0.8.17 gives, built without its
+The proved program computes 16,180 cases, and compares each with what the Rust crate 0.8.17 gives, built without its
 random seeds and without AES. They write every length up to 600 bytes and some longer ones up to 1 MiB, each four times
-in four kinds: a write, then another, and a copy of the hasher that goes on in another way; numbers of every width,
-signed and unsigned, with `finish` after each; `hash_one` and `Hash` of numbers, slices, strings and tuples; and the
-default hasher. The bytes are random, all 0, all 255 or counting up, and the seeds random, all zeros or all ones.
+in five kinds: `with_seed`, whose keys the crate then mixes from two sets of words of pi, as `from_keys` does here; a
+write, then another, and a copy of the hasher that goes on in another way; numbers of every width, signed and unsigned,
+with `finish` after each; `hash_one` and `Hash` of numbers, slices, strings and tuples; and the hasher of the crate's
+fixed keys. The bytes are random, all 0, all 255 or counting up, and the seeds random, all zeros or all ones.
 
-The crate publishes no fixed results, since they may change between versions. The same program makes the checks of
-the crate's own tests that the public interface allows, 12 in all. The [quickstart](#quickstart) has the commands.
+The crate publishes no fixed results, since they may change between versions. The same program makes the checks of the
+crate's own tests that the public interface allows, 18 in all, with those of random keys: `new` and `generate_with` give
+new keys at each call, and `with_seed` the same keys for the same seed. The [quickstart](#quickstart) has the commands.
 
 <details>
-<summary><b>Nineteen planted bugs, and the build refused each of them</b></summary>
+<summary><b>Twenty-five planted bugs, and the build refused each of them</b></summary>
 
 A contract can be proved and still say too little. As a check on that, these bugs were planted one at a time. For each,
 the build's log shows a goal that stays open, not only a name that went missing:
@@ -343,32 +370,42 @@ the build's log shows a goal that stays open, not only a name that went missing:
 - `build_hasher` makes an even increment
 - the fixed keys of `Default` have a word one off
 - `write_u16` folds only the low byte
+- `from_keys` makes the first key from the first and the second word, not the first and the third
+- `from_keys` leaves out the number `c`
+- `from_keys` swaps the hasher's first two keys
+- `mix` writes the second word first
+- `with_seed` takes a new number in place of its seed
+- `generate_with` takes the drawn keys in place of its four seeds
 
-No proof was written by hand for any of these goals, so none had to be removed.
+For the first 23, a goal stays open, and no proof written by hand had to be removed. For the last two, the proof by
+hand of the contract no longer fits, and the build names the value in which the two sides differ: the seed, and the
+four words.
 
 </details>
 
 ## Benchmarks
 
-The lower the better. `Rust` is `ahash` 0.8.17 built as the tests build it, by rustc 1.97 with LTO, and the last column
+The lower the better. `Rust` is `ahash` 0.8.17 with its default features, by rustc 1.97 with LTO, and the last column
 has AVX2 for the whole program, which still gives the fallback hasher.
 
 | What | This crate | Rust | Rust with AVX2 |
 |:--|--:|--:|--:|
-| `build_hasher`, `write` and `finish`, 0 bytes | 11.1 ns | 9.19 ns | 5.02 ns |
-| the same, 8 bytes | 12.1 ns | 8.97 ns | 5.00 ns |
-| the same, 32 bytes | 13.2 ns | 10.5 ns | 6.71 ns |
-| the same, 64 bytes | 25.2 ns | 14.7 ns | 16.0 ns |
-| the same, 1 KiB | 227 ns | 151 ns | 146 ns |
-| the same, 1 MiB | 216 µs | 154 µs | 145 µs |
-| `hash_one` of a `u64` | 3.26 ns | 2.13 ns | 3.02 ns |
-| `hash_one` of a `str` of 10 bytes | 11.4 ns | 8.02 ns | 8.71 ns |
-| `write_u64` four times and `finish` | 7.03 ns | 6.43 ns | 6.99 ns |
+| `build_hasher`, `write` and `finish`, 0 bytes | 6.42 ns | 5.25 ns | 10.4 ns |
+| the same, 8 bytes | 6.15 ns | 5.25 ns | 7.47 ns |
+| the same, 32 bytes | 7.88 ns | 6.54 ns | 7.17 ns |
+| the same, 64 bytes | 14.0 ns | 9.80 ns | 9.86 ns |
+| the same, 1 KiB | 136 ns | 93.1 ns | 149 ns |
+| the same, 1 MiB | 135 µs | 92.2 µs | 117 µs |
+| `hash_one` of a `u64` | 2.03 ns | 1.81 ns | 2.69 ns |
+| `hash_one` of a `str` of 10 bytes | 6.60 ns | 4.43 ns | 7.98 ns |
+| `RandomState::new` and `hash_one` of a `u64` | 13.7 ns | 21.1 ns | 22.2 ns |
+| `write_u64` four times and `finish` | 4.83 ns | 4.70 ns | 6.63 ns |
 
-**This port is about 1.4 times slower than the crate on long writes, and up to twice as slow on short ones.** Both do
+**This port is about 1.5 times slower than the crate on long writes, and up to 1.5 times on short ones.** Both do
 one product of 128 bits for each 16 bytes. The crate keeps the keys of a long write in a vector register, and has
 written its paths so that the compiler keeps the hasher in registers; this port keeps the fields of the struct. Where
-the time goes isn't measured.
+the time goes isn't measured. `RandomState::new` is faster here, where the count is one atomic add of 1 and the
+keys are read from a `OnceLock`; why the crate takes longer isn't measured either.
 
 These are the best of 5 runs, on a shared cloud machine that was busy (Intel Xeon at 2.2 GHz), so small
 differences mean little. `bazel run //bench` and `cargo run --release` in `bench/rust` time the same source.
@@ -383,8 +420,8 @@ gives the fallback, which is this one.
 
 ### Can I use it for a hash map whose keys come from strangers?
 
-That is what aHash is for, with secret random seeds. This port has no source of random seeds, so the program has to
-give them. Nothing here proves how hard the hash is to attack, and nobody has audited this code.
+That is what aHash is for, with secret random keys, which `RandomState::new` draws from the system. Nothing here
+proves how hard the hash is to attack, or that the keys are random, and nobody has audited this code.
 
 ### Why do numbers not depend on the last two seeds?
 

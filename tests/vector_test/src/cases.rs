@@ -4,15 +4,19 @@
 // The results of one line of the test file, as bytes, one after the other. tests/oracle compiles this file too, with
 // an `api` over the Rust crate, so both programs make the same calls.
 
-use crate::api::{AHasher, RandomState};
+use crate::api::{RandomState, fixed_hasher, with_seed};
 use crate::bytes::Random;
 use std::hash::{BuildHasher, Hash, Hasher};
 
 pub fn digests(kind: u8, seed: u64, len: usize) -> Vec<u8> {
     let mut random = Random { state: seed };
     let mut out: Vec<u8> = Vec::new();
-    let state = seeds(&mut random);
+    let state = if kind == b's' { with_seed(random.next() as usize) } else { seeds(&mut random) };
     match kind {
+        b's' => {
+            writes(&mut random, &mut out, &state, len);
+            numbers(&mut random, &mut out, &state);
+        }
         b'w' => writes(&mut random, &mut out, &state, len),
         b'n' => numbers(&mut random, &mut out, &state),
         b'h' => values(&mut random, &mut out, &state, len),
@@ -116,10 +120,10 @@ fn values(random: &mut Random, out: &mut Vec<u8>, state: &RandomState, len: usiz
     put(out, state.hash_one(text.as_str()));
 }
 
-/// The default hasher, which has the fixed keys
+/// The hasher of the crate's first fixed keys
 fn fixed(random: &mut Random, out: &mut Vec<u8>, len: usize) {
     let data = bytes(random, len);
-    let mut hasher = AHasher::default();
+    let mut hasher = fixed_hasher();
     put(out, hasher.finish());
     hasher.write(&data);
     put(out, hasher.finish());

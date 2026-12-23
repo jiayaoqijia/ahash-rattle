@@ -51,5 +51,19 @@ pub fn check() -> (u32, u32) {
     hasher1.write(b"aHash");
     hasher2.write(b"aHash");
     see(hasher1.finish() == hasher2.finish());
+    // Random keys, as with the crate's default features: `new` and `generate_with` give new keys at each call,
+    // `with_seed` and `AHasher::default` the same keys in one process. (`test_unique` and `test_conversion` of
+    // `random_state.rs`)
+    see(RandomState::new().hash_one(5u64) != RandomState::new().hash_one(5u64));
+    see(RandomState::default().hash_one("x") != RandomState::default().hash_one("x"));
+    see(RandomState::generate_with(1, 2, 3, 4).hash_one(5u64) != RandomState::generate_with(1, 2, 3, 4).hash_one(5u64));
+    see(RandomState::with_seed(7).hash_one(5u64) == RandomState::with_seed(7).hash_one(5u64));
+    see(RandomState::with_seed(7).hash_one(5u64) != RandomState::with_seed(8).hash_one(5u64));
+    see(RandomState::with_seed(7).hash_one(5u64) != crate::api::with_seed(7).hash_one(5u64));
+    // A map of the standard library with this `RandomState`
+    let mut map = std::collections::HashMap::with_hasher(RandomState::new());
+    map.insert(String::from("lamp"), 7u32);
+    map.insert(String::from("desk"), 9u32);
+    see(map.get("lamp") == Some(&7) && map.get("desk") == Some(&9) && map.get("door").is_none());
     (wrong, all)
 }

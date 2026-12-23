@@ -183,11 +183,13 @@ impl Clone for AHasher {
     }
 }
 
-/// The hasher of fixed keys. The crate picks these keys at random once in a process, unless it is built without a
-/// source of random numbers. Then they are these.
+/// The hasher of the keys that the process drew first: the same in a process, and others in the next one, as the
+/// crate does with its default features.
 impl Default for AHasher {
-    ghost is_default = { λ it. it ≡ specs.start specs.fixed };
+    ghost is_default = { λ it. (s : specs.Keys) × (it ≡ specs.start s) };
 
+    #[partial]
+    #[unconfined]
     #[inline]
     fn default() -> AHasher {
         AHasher::from_random_state(&RandomState::with_fixed_keys())
